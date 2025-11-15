@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CodeRunner Arena</title>
+    
+    <!-- 1. Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. CodeMirror (Text Editor) CSS & JS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/codemirror.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/theme/material-darker.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/codemirror.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.15/mode/javascript/javascript.min.js"></script>
+
+    <style>
+        /* Custom styles for layout and CodeMirror */
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+        
+        /* Make CodeMirror fill its container */
+        .CodeMirror {
+            height: 100%;
+            font-size: 16px;
+            line-height: 1.5;
+        }
+        
+        /* Custom scrollbar for the console */
+        #console-output::-webkit-scrollbar { width: 8px; }
+        #console-output::-webkit-scrollbar-track { background: #1f2937; /* bg-gray-800 */ }
+        #console-output::-webkit-scrollbar-thumb { background: #4b5563; /* bg-gray-600 */ border-radius: 4px; }
+        #console-output::-webkit-scrollbar-thumb:hover { background: #6b7280; /* bg-gray-500 */ }
+        
+        /* Tab styles */
+        .tab-btn {
+            padding: 8px 16px;
+            background-color: #374151; /* bg-gray-700 */
+            border-bottom: 3px solid transparent;
+            transition: all 0.2s;
+        }
+        .tab-btn.active {
+            border-bottom-color: #3b82f6; /* border-blue-500 */
+            background-color: #4b5563; /* bg-gray-600 */
+            color: white;
+        }
+        .tab-btn:hover:not(.active) {
+            background-color: #4b5563; /* bg-gray-600 */
+        }
+        
+        /* Simple pre for code examples in "Learn" panel */
+        .learn-code {
+            background-color: #111827; /* bg-gray-900 */
+            padding: 8px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 0.9em;
+            margin: 8px 0;
+            overflow-x: auto;
+        }
+        .learn-key {
+            color: #fbbf24; /* text-yellow-400 */
+            font-weight: bold;
+        }
+        
+        /* Achievement popup (simple) */
+        #achievement-toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            transition: opacity 0.5s, transform 0.5s;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-screen flex flex-col">
+
+    <!-- Mode Selection Modal -->
+    <div id="mode-modal" class="absolute inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-xl text-center max-w-lg">
+            <h1 class="text-3xl font-bold mb-4">Welcome to CodeRunner Arena!</h1>
+            <p class="text-lg text-gray-300 mb-8">Choose your path. You can change this later by refreshing.</p>
+            <div class="flex justify-center space-x-6">
+                <button id="beginner-button" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 px-8 rounded-lg transition duration-200 text-lg">
+                    <span class="block text-xl">🚀</span>
+                    Beginner Mode
+                    <span class="block text-sm font-normal text-blue-200 mt-1">Guided lessons, simple API, and hints.</span>
+                </button>
+                <button id="advanced-button" class="bg-gray-600 hover:bg-gray-700 text-white font-bold py-4 px-8 rounded-lg transition duration-200 text-lg">
+                    <span class="block text-xl">🦾</span>
+                    Advanced Mode
+                    <span class="block text-sm font-normal text-gray-300 mt-1">Full API, complex challenges, fewer hints.</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Layout (Top: Editor/Sim, Bottom: Console) -->
+    <div id="main-panel" class="flex-1 flex overflow-hidden">
+
+        <!-- Left Panel: Code Editor -->
+        <div class="flex-1 flex flex-col bg-gray-800 border-r border-gray-700">
+            <div class="p-3 bg-gray-700 border-b border-gray-600 flex justify-between items-center">
+                <h2 class="text-lg font-semibold">Code Editor</h2>
+                <!-- Code Snippets (Beginner Only) -->
+                <div class="beginner-only" style="display: none;">
+                    <select id="snippets-menu" class="bg-gray-600 border border-gray-500 rounded-md px-3 py-1 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="">Code Snippets...</option>
+                        <option value="log('Hello!');">Log a message</option>
+                        <option value="await move(1, 0); // Move Right">Move Right</option>
+                        <option value="await move(-1, 0); // Move Left">Move Left</option>
+                        <option value="await move(0, -1); // Move Up">Move Up</option>
+                        <option value="await move(0, 1); // Move Down">Move Down</option>
+                        <option value="for (let i = 0; i < 3; i++) {\n  \n}">Loop 3 times</option>
+                        <option value="if (tileAt(x() + 1, y()) !== 'W') {\n  \n}">Check tile</option>
+                        <option value="function myFunction() {\n  \n}\nmyFunction();">Make a function</option>
+                    </select>
+                </div>
+            </div>
+            <!-- CodeMirror will attach here -->
+            <div class="flex-1 overflow-auto">
+                <textarea id="code-editor"></textarea>
+            </div>
+        </div>
+
+        <!-- Right Panel: Simulation World -->
+        <div class="flex-1 flex flex-col">
+            <!-- Controls -->
+            <div class="p-3 bg-gray-800 border-b border-gray-700 flex justify-between items-center">
+                <div class="flex items-center space-x-4">
+                    <label for="level-select" class="font-medium">Mission:</label>
+                    <select id="level-select" class="bg-gray-700 border border-gray-600 rounded-md px-3 py-1.5 text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <!-- Levels will be populated by JS -->
+                    </select>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <button id="speed-toggle" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-1.5 px-3 rounded-md transition duration-200 text-sm">Speed: Fast</button>
+                    <button id="reset-button" class="bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-1.5 px-4 rounded-md transition duration-200">
+                        Reset
+                    </button>
+                    <button id="run-button" class="bg-green-500 hover:bg-green-600 text-white font-bold py-1.5 px-4 rounded-md transition duration-200">
+                        Run Code
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Tabs: Briefing / Learn / API -->
+            <div class="flex border-b border-gray-700">
+                <button class="tab-btn active" data-tab="briefing">Briefing</button>
+                <button class="tab-btn beginner-only" data-tab="learn" style="display: none;">Learn</button>
+                <button class="tab-btn" data-tab="api">API Help</button>
+            </div>
+
+            <!-- Tab Content -->
+            <div class="relative flex-1 flex flex-col overflow-hidden"> <!-- Added overflow-hidden -->
+                <!-- Tab Panel Container -->
+                <div class="flex-shrink-0">
+                    <div id="briefing-panel" class="p-4 bg-gray-800 text-gray-300 text-sm tab-content overflow-y-auto max-h-48"> <!-- Added overflow and max-h -->
+                        <!-- Briefing text will be populated by JS -->
+                    </div>
+                    <div id="learn-panel" class="p-4 bg-gray-800 text-gray-300 text-sm tab-content hidden beginner-only overflow-y-auto max-h-48" style="display: none;"> <!-- Added overflow and max-h -->
+                        <!-- "Learn" content will be populated by JS -->
+                    </div>
+                    <div id="api-panel" class="p-4 bg-gray-800 text-gray-300 text-sm tab-content hidden overflow-y-auto max-h-48"> <!-- Added max-h -->
+                        <!-- API help content will be populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Canvas (takes remaining space) -->
+                <div id="canvas-container" class="flex-1 flex items-center justify-center bg-gray-900 p-4 overflow-hidden">
+                    <canvas id="simulation-canvas" class="bg-gray-800 rounded-lg shadow-lg border border-gray-700"></canvas>
+                </div>
+
+                <!-- Arrow Controls (Beginner Only) -->
+                <div id="arrow-controls" class="beginner-only p-2 bg-gray-800 border-t border-gray-700 flex justify-center items-center" style="display: none;">
+                    <button id="arrow-left" class="text-3xl p-2 m-1 bg-gray-700 hover:bg-gray-600 rounded-lg">⬅️</button>
+                    <div class="flex flex-col">
+                        <button id="arrow-up" class="text-3xl p-2 m-1 bg-gray-700 hover:bg-gray-600 rounded-lg">⬆️</button>
+                        <button id="arrow-down" class="text-3xl p-2 m-1 bg-gray-700 hover:bg-gray-600 rounded-lg">⬇️</button>
+                    </div>
+                    <button id="arrow-right" class="text-3xl p-2 m-1 bg-gray-700 hover:bg-gray-600 rounded-lg">➡️</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Panel: Output + Console -->
+    <div id="console-panel" class="flex flex-col border-t border-gray-700 relative" style="height: 16rem; flex-shrink: 0;">
+        <!-- Resizer Handle -->
+        <div id="resizer" class="absolute top-0 left-0 w-full h-2 cursor-ns-resize" style="margin-top: -4px; z-index: 40;"></div>
+
+        <div class="p-3 bg-gray-800 border-b border-gray-700 flex justify-between items-center">
+            <h2 class="text-lg font-semibold">Console Output</h2>
+            <div id="achievements-display" class="text-sm text-yellow-400">🏅 Achievements: 0</div>
+        </div>
+        <div id="console-output" class="flex-1 bg-gray-900 p-4 font-mono text-sm overflow-y-auto space-y-1">
+            <!-- Console messages will be populated by JS -->
+        </div>
+    </div>
+    
+    <!-- Achievement Toast -->
+    <div id="achievement-toast" class="hidden bg-green-500 text-white font-bold py-3 px-6 rounded-lg shadow-lg text-lg transform translate-y-20 opacity-0">
+        🏅 Achievement Unlocked!
+    </div>
+
+    <script>
+        // Wait for the DOM to be fully loaded
+        window.onload = () => {
+
+            // --- 0. GAME STATE & DOM ---
+            let gameMode = 'beginner'; // 'beginner' or 'advanced'
+            let editor;
+            let currentLevelIndex = 0;
+            let currentMap = [];
+            let isRunning = false;
+            let allLevels = [];
+            let currentAnimationSpeed = 150; // ms
+            let achievements = new Set();
+
+            // DOM Elements
+            const modal = document.getElementById('mode-modal');
+            const canvas = document.getElementById('simulation-canvas');
+            const ctx = canvas.getContext('2d');
+            const consoleOutput = document.getElementById('console-output');
+            const runButton = document.getElementById('run-button');
+            const resetButton = document.getElementById('reset-button');
+            const levelSelect = document.getElementById('level-select');
+            const codeEditorElement = document.getElementById('code-editor');
+            const speedToggleButton = document.getElementById('speed-toggle');
+            const snippetsMenu = document.getElementById('snippets-menu');
+            const achievementsDisplay = document.getElementById('achievements-display');
+            const toast = document.getElementById('achievement-toast');
+            
+            // Tab Elements
+            const tabButtons = document.querySelectorAll('.tab-btn');
+            const tabContents = document.querySelectorAll('.tab-content');
+            const briefingPanel = document.getElementById('briefing-panel');
+            const learnPanel = document.getElementById('learn-panel');
+            const apiPanel = document.getElementById('api-panel');
+            const consolePanel = document.getElementById('console-panel');
+            const resizer = document.getElementById('resizer');
+            const mainPanel = document.getElementById('main-panel');
+
+            // --- 1. MODAL & APP INITIALIZATION ---
+            
+            // Show modal on load
+            modal.classList.remove('hidden');
+
+            document.getElementById('beginner-button').onclick = () => startGame('beginner');
+            document.getElementById('advanced-button').onclick = () => startGame('advanced');
+
+            // --- 1.B. CONSOLE RESIZER LOGIC ---
+            const initResizer = () => {
+                let startY, startHeight;
+
+                const doDrag = (e) => {
+                    // Calculate new height
+                    let newHeight = startHeight - (e.clientY - startY);
+
+                    // Clamp height
+                    if (newHeight < 80) newHeight = 80; // Min height (approx h-20)
+                    if (newHeight > window.innerHeight - 200) newHeight = window.innerHeight - 200; // Max height
+
+                    consolePanel.style.height = `${newHeight}px`;
+                };
+
+                const stopDrag = () => {
+                    document.documentElement.removeEventListener('mousemove', doDrag, false);
+                    document.documentElement.removeEventListener('mouseup', stopDrag, false);
+                    
+                    // Re-enable text selection, etc.
+                    document.body.style.userSelect = 'auto';
+                };
+
+                resizer.addEventListener('mousedown', (e) => {
+                    startY = e.clientY;
+                    startHeight = parseInt(document.defaultView.getComputedStyle(consolePanel).height, 10);
+                    
+                    document.documentElement.addEventListener('mousemove', doDrag, false);
+                    document.documentElement.addEventListener('mouseup', stopDrag, false);
+
+                    // Prevent text selection during drag
+                    document.body.style.userSelect = 'none';
+                    e.preventDefault();
+                }, false);
+            };
+
+            function startGame(mode) {
+                gameMode = mode;
+                modal.classList.add('hidden');
+                
+                // Initialize the Code Editor
+                editor = CodeMirror.fromTextArea(codeEditorElement, {
+                    mode: 'javascript',
+                    theme: 'material-darker',
+                    lineNumbers: true,
+                    lineWrapping: true,
+                    autofocus: true,
+                });
+
+                // --- 2. EVENT LISTENERS ---
+                runButton.addEventListener('click', runCode);
+                resetButton.addEventListener('click', resetLevel);
+                levelSelect.addEventListener('change', (e) => loadLevel(parseInt(e.target.value, 10)));
+                
+                // Speed Toggle
+                speedToggleButton.addEventListener('click', () => {
+                    if (currentAnimationSpeed === 150) {
+                        currentAnimationSpeed = 500;
+                        speedToggleButton.textContent = "Speed: Slow";
+                    } else {
+                        currentAnimationSpeed = 150;
+                        speedToggleButton.textContent = "Speed: Fast";
+                    }
+                });
+
+                // Tab Listeners
+                tabButtons.forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const tabId = btn.dataset.tab;
+                        
+                        // Deactivate all
+                        tabButtons.forEach(b => b.classList.remove('active'));
+                        tabContents.forEach(c => c.classList.add('hidden'));
+                        
+                        // Activate selected
+                        btn.classList.add('active');
+                        document.getElementById(`${tabId}-panel`).classList.remove('hidden');
+                    });
+                });
+                
+                // Snippet Menu Listener
+                snippetsMenu.addEventListener('change', (e) => {
+                    const snippet = e.target.value;
+                    if (snippet) {
+                        editor.replaceSelection(snippet);
+                        e.target.value = ""; // Reset dropdown
+                        editor.focus();
+                    }
+                });
+                
+                // Arrow Button Listeners
+                document.getElementById('arrow-up').onclick = () => insertCode('await move(0, -1); // Move Up\n');
+                document.getElementById('arrow-down').onclick = () => insertCode('await move(0, 1); // Move Down\n');
+                document.getElementById('arrow-left').onclick = () => insertCode('await move(-1, 0); // Move Left\n');
+                document.getElementById('arrow-right').onclick = () => insertCode('await move(1, 0); // Move Right\n');
+
+                // --- 3. APP STARTUP ---
+                initResizer(); // Call the new resizer logic
+                updateModeUI();
+                populateLevels();
+                loadLevel(0);
+            }
+            
+            function insertCode(text) {
+                editor.replaceSelection(text);
+                editor.focus();
+            }
+
+            // --- 4. MODE & UI HANDLING ---
+            function updateModeUI() {
+                // Show/hide elements based on gameMode
+                document.querySelectorAll('.beginner-only').forEach(el => {
+                    el.style.display = (gameMode === 'beginner') ? 'block' : 'none';
+                    // Handle flex containers
+                    if (el.id === 'arrow-controls') el.style.display = (gameMode === 'beginner') ? 'flex' : 'none';
+                });
+                document.querySelectorAll('.advanced-only').forEach(el => {
+                    el.style.display = (gameMode === 'advanced') ? 'block' : 'none';
+                });
+                
+                // Reset tabs to default
+                document.querySelector('.tab-btn[data-tab="briefing"]').click();
+            }
+
+            // --- 5. SIMULATION CONSTANTS & STATE ---
+            const TILE_SIZE = 40;
+            const TILES = {
+                ' ': { char: ' ', color: '#374151', emoji: '', isSolid: false }, // Floor
+                'W': { char: 'W', color: '#4b5563', emoji: '🧱', isSolid: true },  // Wall
+                'G': { char: 'G', color: '#10B981', emoji: '🏁', isSolid: false }, // Goal
+                'T': { char: 'T', color: '#EF4444', emoji: '💥', isSolid: false }, // Trap
+                'K': { char: 'K', color: '#F59E0B', emoji: '🔑', isSolid: false }, // Key
+            };
+            
+            let player = { x: 1, y: 1 };
+            let inventory = { keys: 0 };
+
+            // --- 6. LEVEL DEFINITIONS ---
+            
+            const globalApiHelp = `
+                <h4 class="font-bold text-white">Advanced API (Global)</h4>
+                <pre class="learn-code">
+<span class="learn-key">await player.move(dx, dy)</span>
+  Moves the robot. dx (left/right), dy (up/down).
+  Example: <span class="learn-key">await player.move(1, 0);</span> // Right
+
+<span class="learn-key">player.getX()</span> / <span class="learn-key">player.getY()</span>
+  Returns the robot's current x or y coordinate.
+
+<span class="learn-key">world.getTile(x, y)</span>
+  Returns the tile character ('W', 'G', 'T', 'K', ' ')
+  at the given coordinates.
+
+<span class="learn-key">inventory.getKeys()</span>
+  Returns the number of keys you have.
+
+<span class="learn-key">log(...)</span>
+  Prints a message to the console.
+                </pre>
+            `;
+            
+            const beginnerApiHelp = `
+                <h4 class="font-bold text-white">Beginner API</h4>
+                <pre class="learn-code">
+<span class="learn-key">await move(dx, dy)</span>
+  Moves the robot. dx (left/right), dy (up/down).
+  Example: <span class="learn-key">await move(1, 0);</span> // Right
+
+<span class="learn-key">x()</span> / <span class="learn-key">y()</span>
+  Returns your robot's current x or y coordinate.
+
+<span class="learn-key">tileAt(x, y)</span>
+  Checks the tile at (x, y).
+  Returns: 'W' (Wall), 'G' (Goal), 'T' (Trap), 'K' (Key), or ' ' (Floor).
+
+<span class="learn-key">keys()</span>
+  Returns the number of keys you have.
+
+<span class="learn-key">log(...)</span>
+  Prints a message to the console.
+                </pre>
+            `;
+
+            // Separate level arrays
+            const tutorialLevels = [
+                {
+                    name: "T1: Run Your First Code",
+                    briefing: "Welcome! Your first task is to say hello. Press the 'Run Code' button to run the code in the editor.",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Learn to run code.</h4>
+                        <p>The <span class="learn-key">log()</span> function is your way of printing messages. Anything you put inside the parentheses <span class="learn-key">()</span> will appear in the console below.</p>
+                        <p class="mt-2">Press <span class="font-bold text-green-400">Run Code</span> to see what happens!</p>
+                    `,
+                    apiHTML: `<pre class="learn-code"><span class="learn-key">log('message')</span>
+  Prints 'message' to the console.</pre>`,
+                    startCode: "log('Hello, Robot!');\n",
+                    map: ["WGW", "W W", "WWW"], // Simple map, no movement
+                    winCondition: (codeFinished) => codeFinished // Win just by running
+                },
+                {
+                    name: "T2: Movement Basics",
+                    briefing: "Time to move! Use 'await move(dx, dy)' to move the robot. (dx) is for left/right, (dy) is for up/down. Get to the goal (🏁).",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Learn to move.</h4>
+                        <p>We use <span class="learn-key">await move(dx, dy)</span> to tell the robot where to go.</p>
+                        <ul class="list-disc list-inside mt-2">
+                            <li><span class="learn-key">move(1, 0)</span> = Move Right ➡️</li>
+                            <li><span class="learn-key">move(-1, 0)</span> = Move Left ⬅️</li>
+                            <li><span class="learn-key">move(0, -1)</span> = Move Up ⬆️</li>
+                            <li><span class="learn-key">move(0, 1)</span> = Move Down ⬇️</li>
+                        </ul>
+                        <p class="mt-2">The <span class="learn-key">await</span> command tells the code to *wait* for the move to finish before running the next line.</p>
+                    `,
+                    apiHTML: beginnerApiHelp,
+                    startCode: "await move(1, 0); // Move Right\n",
+                    map: ["WWWWW", "W G W", "WWWWW"]
+                },
+                {
+                    name: "T3: Multiple Steps",
+                    briefing: "Get to the goal. You'll need to move more than once! Code runs from top to bottom.",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Chain commands.</h4>
+                        <p>Your code runs one line at a time, from top to bottom. Just add more <span class="learn-key">move()</span> commands to take more steps.</p>
+                        <pre class="learn-code">// This moves right, then right again
+await move(1, 0);
+await move(1, 0);</pre>
+                    `,
+                    apiHTML: beginnerApiHelp,
+                    startCode: "// Add more moves to reach the goal!\nawait move(1, 0);\n",
+                    map: ["WWWWWW", "W  G W", "WWWWWW"]
+                },
+            ];
+
+            const beginnerLevels = [
+                {
+                    name: "B1: Using Loops",
+                    briefing: "That was a lot of typing. A 'for' loop can repeat commands for you. Get to the goal.",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Learn 'for' loops.</h4>
+                        <p>A loop repeats the code inside it. A <span class="learn-key">for</span> loop is perfect for repeating something a specific number of times.</p>
+                        <pre class="learn-code">// This code runs 3 times
+for (let i = 0; i < 3; i++) {
+  // Code to repeat goes here
+  log('Looping!');
+}</pre>
+                        <p>Use a loop to <span class="learn-key">move()</span> 4 times!</p>
+                    `,
+                    apiHTML: beginnerApiHelp,
+                    startCode: "// Repeat the move 4 times!\nfor (let i = 0; i < 4; i++) {\n  await move(1, 0);\n}\n",
+                    map: ["WWWWWWWW", "W    G W", "WWWWWWWW"]
+                },
+                {
+                    name: "B2: Avoid the Trap",
+                    briefing: "Watch out! (💥) is a trap. Use 'tileAt(x, y)' to check what's on a tile *before* you move.",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Learn 'if' statements.</h4>
+                        <p>An <span class="learn-key">if</span> statement only runs code if a condition is true. We'll use it to check for traps.</p>
+                        <p>First, get your position with <span class="learn-key">x()</span> and <span class="learn-key">y()</span>. Then, check the tile next to you with <span class="learn-key">tileAt()</span>.</p>
+                        <pre class="learn-code">const nextTile = tileAt(x() + 1, y());
+log(nextTile); // See what it is!
+
+// '!=' means 'not equal to'
+if (nextTile !== 'T') {
+  // It's safe! Move here.
+  await move(1, 0);
+} else {
+  // It's a trap! Don't move.
+  log('That was close!');
+}</pre>
+                    `,
+                    apiHTML: beginnerApiHelp,
+                    startCode: "// Get your bearings\nconst currentX = x();\nconst currentY = y();\n\n// Check the tile to the right\nconst nextTile = tileAt(currentX + 1, currentY);\nlog('Next tile is: ' + nextTile);\n\n// Now, write an 'if' statement!\n\n",
+                    map: ["WWWWWW", "W T G W", "WWWWWW"]
+                },
+                {
+                    name: "B3: Get the Key",
+                    briefing: "The goal is locked! You must pick up the key (🔑) first. Your 'keys()' inventory will update when you move onto it.",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Complete multiple steps.</h4>
+                        <p>This is a test of your planning skills. You must plan a path to the key, then to the goal.</p>
+                        <p>You can use <span class="learn-key">log( keys() )</span> to check your inventory!</p>
+                    `,
+                    apiHTML: beginnerApiHelp,
+                    startCode: "// Plan your path:\n// 1. Go to the key.\n// 2. Go to the goal.\n\nawait move(0, 1); // Move Down\nawait move(1, 0);\n\n// Now you're at the key! Get it.\n\n\n// Then, go to the goal.\n\n",
+                    map: ["WWWWWWW", "W  G  W", "W K   W", "WWWWWWW"]
+                },
+                {
+                    name: "B4: Your First Function",
+                    briefing: "Let's clean up our code. A 'function' is a reusable block of code. Let's make a function to move right twice.",
+                    learnHTML: `
+                        <h4 class="font-bold text-white">Goal: Learn functions.</h4>
+                        <p>A function lets you give a name to a set of instructions. This makes your code cleaner and easier to read.</p>
+                        <pre class="learn-code">// 1. DEFINE the function
+async function moveRightTwice() {
+  await move(1, 0);
+  await move(1, 0);
+}
+
+// 2. CALL the function to use it
+await moveRightTwice();
+log('Moved twice!');</pre>
+                        <p>Notice the <span class="learn-key">async</span> keyword. You need this if you use <span class="learn-key">await</span> inside your function.</p>
+                    `,
+                    apiHTML: beginnerApiHelp,
+                    startCode: "// DEFINE your function here\nasync function moveRightTwice() {\n  await move(1, 0);\n  await move(1, 0);\n}\n\n// Now, CALL your function to get to the goal\nawait moveRightTwice();\n\n",
+                    map: ["WWWWWW", "W  G W", "WWWWWW"]
+                }
+            ];
+            
+            const advancedLevels = [
+                // This is the original Level 1
+                {
+                    name: "1: Move to Goal",
+                    briefing: "Welcome, Runner. Your first task is to move to the goal (🏁). Use a 'for' loop and 'await player.move(dx, dy)' to move. Remember, dx is change in x, dy is change in y.",
+                    startCode: "// Your code here!\n// Try to reach the goal 🏁\n\nfor (let i = 0; i < 6; i++) {\n  await player.move(1, 0);\n}\n",
+                    map: [
+                        "WWWWWWWWW",
+                        "W G     W",
+                        "WWWWWWWWW",
+                    ]
+                },
+                // This is the original Level 2
+                {
+                    name: "2: Avoid the Trap",
+                    briefing: "Watch out! That's a trap (💥). Use 'world.getTile(x, y)' to check tiles. If a tile is 'T', don't move there! 'player.getX()' and 'player.getY()' will give you your position.",
+                    startCode: "// Get your bearings\nconst x = player.getX();\nconst y = player.getY();\n\n// Check the tile in front of you\nconst nextTile = world.getTile(x + 1, y);\nlog('Next tile is: ' + nextTile);\n\nif (nextTile !== 'T') {\n  await player.move(1, 0);\n}\n\n// Now, you write the rest to get to the goal!\nfor (let i = 0; i < 5; i++) {\n  await player.move(1, 0);\n}\nawait player.move(0, 1);\nfor (let i = 0; i < 6; i++) {\n  await player.move(-1, 0);\n}\n",
+                    map: [
+                        "WWWWWWWWW",
+                        "W T     W",
+                        "W       G",
+                        "WWWWWWWWW",
+                    ]
+                },
+                // This is the original Level 3
+                {
+                    name: "3: Get the Key",
+                    briefing: "The goal is locked. You need to pick up the key (🔑) first. Your 'inventory.keys' will update when you move onto it.",
+                    startCode: "// Plan your path:\n// 1. Go to the key.\n// 2. Go to the goal.\n\nawait player.move(0, 1);\nawait player.move(1, 0);\nawait player.move(1, 0);\n\n// Now you're at the key!\nawait player.move(1, 0);\nawait player.move(1, 0);\nawait player.move(1, 0);\nawait player.move(0, -1);\n",
+                    map: [
+                        "WWWWWWWWW",
+                        "W G     W",
+                        "W   K   W",
+                        "WWWWWWWWW",
+                    ]
+                },
+                // This is the original Level 4
+                {
+                    name: "4: Maze Runner",
+                    briefing: "This is a real test. Write a function, use loops, use 'world.getTile()' to find your way. Good luck, Runner.",
+                    startCode: "// This one is complex. You'll need real logic.\n// Tip: 'world.getMap()' returns the whole 2D map array.\n\nasync function solveMaze() {\n  // Can you write a pathfinding algorithm?\n  // For now, let's just move manually.\n\n  await player.move(1, 0);\n  await player.move(1, 0);\n  await player.move(0, 1);\n  await player.move(0, 1);\n  await player.move(1, 0);\n  await player.move(1, 0);\n  await player.move(0, -1);\n  await player.move(0, -1);\n  await player.move(1, 0);\n  await player.move(1, 0);\n  await player.move(0, 1);\n  await player.move(0, 1);\n  await player.move(1, 0);\n\n}\n\nawait solveMaze();\n",
+                    map: [
+                        "WWWWWWWWWWW",
+                        "W  W   W  G",
+                        "W  W W W W W",
+                        "W    W   W W",
+                        "WWWWWWWWWWW",
+                    ]
+                }
+            ];
+
+            function populateLevels() {
+                if (gameMode === 'beginner') {
+                    allLevels = [...tutorialLevels, ...beginnerLevels, ...advancedLevels]; // Beginners get all
+                } else {
+                    allLevels = advancedLevels;
+                }
+                
+                levelSelect.innerHTML = ''; // Clear
+                allLevels.forEach((level, index) => {
+                    const option = document.createElement('option');
+                    option.value = index;
+                    option.textContent = level.name;
+                    levelSelect.appendChild(option);
+                });
+            }
+
+            // --- 7. CORE API (Passed to user code) ---
+            
+            // The magic: A short delay to allow animation to happen
+            const tick = () => new Promise(res => setTimeout(res, currentAnimationSpeed));
+
+            // Custom console loggers
+            const log = (...args) => {
+                const message = args.map(String).join(' ');
+                const line = document.createElement('div');
+                line.textContent = `> ${message}`;
+                line.className = 'text-gray-300';
+                consoleOutput.appendChild(line);
+                consoleOutput.scrollTop = consoleOutput.scrollHeight;
+            };
+
+            const logError = (e) => {
+                const friendlyMsg = getFriendlyError(e.message);
+                const line = document.createElement('div');
+                line.className = 'text-red-400 font-semibold flex items-center';
+                
+                const text = document.createElement('span');
+                text.textContent = `❌ ${friendlyMsg}`;
+                line.appendChild(text);
+                
+                // Add "Explain?" button
+                const explainButton = document.createElement('button');
+                explainButton.textContent = "Explain?";
+                explainButton.className = "ml-2 bg-blue-500 hover:bg-blue-600 text-white px-2 py-0.5 rounded text-xs font-medium";
+                explainButton.onclick = () => showDetailedExplanation(e.message);
+                line.appendChild(explainButton);
+                
+                consoleOutput.appendChild(line);
+                consoleOutput.scrollTop = consoleOutput.scrollHeight;
+            };
+
+            const logSuccess = (message) => {
+                const line = document.createElement('div');
+                line.textContent = `✅ ${message}`;
+                line.className = 'text-green-400 font-semibold';
+                consoleOutput.appendChild(line);
+                consoleOutput.scrollTop = consoleOutput.scrollHeight;
+            };
+            
+            const logAchievement = (name) => {
+                if (achievements.has(name)) return; // Already earned
+                
+                achievements.add(name);
+                const message = `Achievement Unlocked: ${name}`;
+                const line = document.createElement('div');
+                line.textContent = `🏅 ${message}`;
+                line.className = 'text-yellow-400 font-bold';
+                consoleOutput.appendChild(line);
+                consoleOutput.scrollTop = consoleOutput.scrollHeight;
+                
+                // Update counter
+                achievementsDisplay.textContent = `🏅 Achievements: ${achievements.size}`;
+                
+                // Show toast
+                toast.textContent = `🏅 ${name}`;
+                toast.classList.remove('hidden', 'translate-y-20', 'opacity-0');
+                setTimeout(() => {
+                    toast.classList.add('translate-y-20', 'opacity-0');
+                    setTimeout(() => toast.classList.add('hidden'), 500);
+                }, 2500);
+            };
+
+            // Error explanation logic
+            const getFriendlyError = (msg) => {
+                if (msg.includes("is not defined")) return "Variable or function not defined.";
+                if (msg.includes("Unexpected token")) return "Syntax error (check for missing symbols).";
+                if (msg.includes("'log' is not defined")) return "Use log(), not console.log().";
+                if (msg.includes("Hit a trap")) return "KABOOM! You hit a trap.";
+                if (msg.includes("Code execution was stopped")) return "Code execution was stopped.";
+                return msg; // default
+            };
+
+            const showDetailedExplanation = (msg) => {
+                let explanation = "No detailed explanation available for this error.";
+                if (msg.includes("is not defined")) {
+                    explanation = `
+                        <div class="font-normal text-gray-300 mt-1 p-2 bg-gray-800 rounded">
+                        <strong class="text-white">Explanation:</strong> This error means you tried to use a variable or function name that JavaScript doesn't recognize.
+                        <br><strong class="text-white">Common Causes:</strong>
+                        <ul class="list-disc list-inside ml-4">
+                            <li>A simple typo (e.g., <span class="learn-key">movee()</span> instead of <span class="learn-key">move()</span>).</li>
+                            <li>Using a variable before creating it (e.g., <span class="learn-key">log(myVar)</span> before <span class="learn-key">let myVar = 10</span>).</li>
+                            <li>Forgetting quotes around a string (e.g., <span class="learn-key">log(Hello)</span> instead of <span class="learn-key">log('Hello')</span>).</li>
+                        </ul>
+                        </div>
+                    `;
+                } else if (msg.includes("Unexpected token")) {
+                     explanation = `
+                        <div class="font-normal text-gray-300 mt-1 p-2 bg-gray-800 rounded">
+                        <strong class="text-white">Explanation:</strong> This is a syntax error. It means JavaScript found a character or word it didn't expect, breaking its rules.
+                        <br><strong class="text-white">Common Causes:</strong>
+                        <ul class="list-disc list-inside ml-4">
+                            <li>A missing <span class="learn-key">{</span> or <span class="learn-key">}</span> in a loop or function.</li>
+                            <li>A missing <span class="learn-key">(</span> or <span class="learn-key">)</span>.</li>
+                            <li>A stray comma <span class="learn-key">,</span> or semicolon <span class="learn-key">;</span> where it doesn't belong.</li>
+                        </ul>
+                        </div>
+                    `;
+                } else if (msg.includes("Hit a trap") || msg.includes("Code execution was stopped")) {
+                    explanation = `
+                        <div class="font-normal text-gray-300 mt-1 p-2 bg-gray-800 rounded">
+                        <strong class="text-white">Explanation:</strong> Your code was stopped by the game, not a JavaScript error. This happens when you hit a trap or press the 'Reset' button while the code is running.
+                        </div>
+                    `;
+                }
+                
+                const line = document.createElement('div');
+                line.innerHTML = explanation;
+                consoleOutput.appendChild(line);
+                consoleOutput.scrollTop = consoleOutput.scrollHeight;
+            };
+
+            // Game API object
+            const getTileAt = (x, y) => {
+                if (y < 0 || y >= currentMap.length || x < 0 || x >= currentMap[y].length) {
+                    return 'W'; // Treat out-of-bounds as a Wall
+                }
+                return currentMap[y][x];
+            };
+
+            const api = {
+                player: {
+                    async move(dx, dy) {
+                        if (isRunning === false) throw new Error("Code execution was stopped.");
+
+                        const newX = player.x + dx;
+                        const newY = player.y + dy;
+                        
+                        const tileChar = getTileAt(newX, newY);
+                        const tile = TILES[tileChar];
+                        
+                        if (tile.isSolid) {
+                            log("Ouch! You hit a wall. 🧱");
+                            await tick(); // Show the "hit"
+                            return; // Don't move
+                        }
+
+                        // Not solid, so we move
+                        player.x = newX;
+                        player.y = newY;
+                        
+                        // Check for interactions
+                        if (tileChar === 'T') {
+                            drawWorld();
+                            await tick();
+                            logError(new Error("Hit a trap."));
+                            await new Promise(res => setTimeout(res, 1000));
+                            resetLevel();
+                            throw new Error("Hit a trap."); // Stop user's code
+                        }
+                        
+                        if (tileChar === 'K') {
+                            inventory.keys++;
+                            currentMap[newY] = currentMap[newY].substring(0, newX) + ' ' + currentMap[newY].substring(newX + 1);
+                            logSuccess(`Got a key! You now have ${inventory.keys} key(s). 🔑`);
+                        }
+                        
+                        // Re-draw the world and wait
+                        drawWorld();
+                        await tick();
+
+                        // Check for win AFTER moving
+                        if (getTileAt(player.x, player.y) === 'G') {
+                            checkWinCondition(false);
+                        }
+                    },
+                    getX: () => player.x,
+                    getY: () => player.y
+                },
+                world: {
+                    getTile: getTileAt,
+                    getMap: () => currentMap.map(row => row.split(''))
+                },
+                inventory: {
+                    getKeys: () => inventory.keys
+                },
+                log: log // Expose our custom log function
+            };
+
+            // --- 8. RENDERING ENGINE ---
+            const drawWorld = () => {
+                const level = allLevels[currentLevelIndex];
+                if (!level) return;
+                
+                const numRows = level.map.length;
+                const numCols = level.map[0].length;
+
+                // Resize canvas
+                canvas.width = numCols * TILE_SIZE;
+                canvas.height = numRows * TILE_SIZE;
+                
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.font = `${TILE_SIZE * 0.7}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+
+                for (let y = 0; y < numRows; y++) {
+                    for (let x = 0; x < numCols; x++) {
+                        const tileChar = getTileAt(x, y);
+                        const tile = TILES[tileChar];
+                        
+                        // Draw tile background
+                        ctx.fillStyle = tile.color;
+                        ctx.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                        
+                        // Draw emoji
+                        if (tile.emoji) {
+                            ctx.fillText(tile.emoji, x * TILE_SIZE + TILE_SIZE / 2, y * TILE_SIZE + TILE_SIZE / 2);
+                        }
+                    }
+                }
+                
+                // Draw player
+                ctx.fillText('🤖', player.x * TILE_SIZE + TILE_SIZE / 2, player.y * TILE_SIZE + TILE_SIZE / 2);
+            };
+            
+            // --- 9. INTERPRETER / SANDBOX ---
+            const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+
+            const runCode = async () => {
+                if (isRunning) return; // Prevent multiple runs
+                
+                isRunning = true;
+                runButton.disabled = true;
+                runButton.classList.add('opacity-50', 'cursor-not-allowed');
+                consoleOutput.innerHTML = ''; // Clear console
+                log("🚀 Running mission...");
+
+                const userCode = editor.getValue();
+                
+                try {
+                    let missionFunction;
+                    let functionArgs;
+
+                    if (gameMode === 'beginner') {
+                        const argNames = ['move', 'x', 'y', 'tileAt', 'keys', 'log', 'player', 'world', 'inventory'];
+                        missionFunction = new AsyncFunction(...argNames, userCode);
+                        functionArgs = [
+                            api.player.move, api.player.getX, api.player.getY,
+                            api.world.getTile, api.inventory.getKeys, api.log,
+                            api.player, api.world, api.inventory
+                        ];
+                    } else { // Advanced
+                        const argNames = ['player', 'world', 'inventory', 'log'];
+                        missionFunction = new AsyncFunction(...argNames, userCode);
+                        functionArgs = [api.player, api.world, api.inventory, api.log];
+                    }
+                    
+                    await missionFunction(...functionArgs);
+                    
+                    // After code finishes, check win condition one last time
+                    if (isRunning) { // Check if it wasn't stopped by a trap
+                        checkWinCondition(true); // 'true' means the code finished
+                    }
+                    
+                } catch (e) {
+                    // Handle errors from the user's code
+                    if (isRunning) { // Don't log error if we stopped it (e.g., reset)
+                        logError(e);
+                    }
+                } finally {
+                    isRunning = false;
+                    runButton.disabled = false;
+                    runButton.classList.remove('opacity-50', 'cursor-not-allowed');
+                    if (!consoleOutput.textContent.includes("✅")) {
+                         log("...Mission finished.");
+                    }
+                }
+            };
+
+            // --- 10. HELPER FUNCTIONS ---
+            const checkWinCondition = (codeFinished = false) => {
+                const level = allLevels[currentLevelIndex];
+                
+                // Handle custom win condition (for Tutorial 1)
+                if (level.winCondition) {
+                    if (level.winCondition(codeFinished)) {
+                        logSuccess("Level Complete! Well done, Runner. ✅");
+                        logAchievement(level.name);
+                        isRunning = false;
+                    } else if (codeFinished) {
+                        logError(new Error("Code finished, but the goal wasn't met. ❌"));
+                    }
+                    return;
+                }
+
+                // Standard win condition
+                const onGoal = getTileAt(player.x, player.y) === 'G';
+                
+                if (onGoal) {
+                    // Check for key requirement (e.g., advanced level 3)
+                    const keyLevels = ["3: Get the Key", "B3: Get the Key"];
+                    if (keyLevels.includes(level.name) && inventory.keys === 0) {
+                        logError(new Error("The goal is locked! You need the key. 🔑"));
+                    } else {
+                        logSuccess("Level Complete! Well done, Runner. ✅");
+                        logAchievement(level.name);
+                        isRunning = false; // Stop any further execution
+                    }
+                } else if (codeFinished) {
+                    logError(new Error("Code finished, but you're not at the goal. ❌"));
+                }
+            };
+
+            const resetLevel = () => {
+                isRunning = false; // Stop any running code
+                loadLevel(currentLevelIndex);
+            };
+
+            const loadLevel = (index) => {
+                currentLevelIndex = index;
+                const level = allLevels[index];
+                
+                // Find player start
+                let startPos = { x: -1, y: -1 };
+                for (let y = 0; y < level.map.length; y++) {
+                    let x = level.map[y].indexOf(' '); // Default start is first ' '
+                    // Tutorial 1 start
+                    if (level.name === "T1: Run Your First Code") x = level.map[y].indexOf('W', 1); // Start on wall
+                    
+                    if (x !== -1) {
+                        startPos = { x, y };
+                        break;
+                    }
+                }
+                // Fallback if no ' '
+                if (startPos.x === -1) startPos = { x: 1, y: 1};
+                
+                player = { ...startPos };
+                inventory = { keys: 0 };
+                currentMap = [...level.map]; // Copy map so we can modify it (for keys)
+                
+                // Populate UI
+                levelSelect.value = index;
+                briefingPanel.textContent = level.briefing;
+                learnPanel.innerHTML = level.learnHTML || '<p>No specific lesson for this mission. Check the Briefing!</p>';
+                
+                // Set API help based on mode
+                let apiHelp = (gameMode === 'beginner') ? beginnerApiHelp : globalApiHelp;
+                // Add level-specific API help if it exists
+                if (level.apiHTML) apiHelp = level.apiHTML;
+                apiPanel.innerHTML = apiHelp;
+
+                editor.setValue(level.startCode);
+                consoleOutput.innerHTML = '';
+                log(`Mission "${level.name}" loaded. Good luck.`);
+                
+                // Reset tabs to briefing
+                document.querySelector('.tab-btn[data-tab="briefing"]').click();
+                
+                drawWorld();
+            };
+        };
+    </script>
+
+</body>
+</html>
